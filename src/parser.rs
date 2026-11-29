@@ -1,0 +1,76 @@
+use chumsky::input::ValueInput;
+use chumsky::prelude::*;
+
+use crate::ast::*;
+use crate::lexer::Token;
+
+fn combinator<'tokens, I>()
+-> impl Parser<'tokens, I, AST, extra::Err<Rich<'tokens, Token, SimpleSpan>>> + Clone
+where
+    I: ValueInput<'tokens, Token = Token, Span = SimpleSpan>,
+{
+    choice((
+        just(Token::S).to(AST::Comb(Combinator::S)),
+        just(Token::K).to(AST::Comb(Combinator::K)),
+        just(Token::I).to(AST::Comb(Combinator::I)),
+    ))
+}
+
+pub fn parser<'tokens, I>()
+-> impl Parser<'tokens, I, AST, extra::Err<Rich<'tokens, Token, SimpleSpan>>> + Clone
+where
+    I: ValueInput<'tokens, Token = Token, Span = SimpleSpan>,
+{
+    recursive(|expr| {
+        let atom = combinator().or(expr.delimited_by(just(Token::LParen), just(Token::RParen)));
+
+        atom.clone().foldl(atom.repeated(), |lhs, rhs| {
+            AST::App(Box::new(lhs), Box::new(rhs))
+        })
+    })
+}
+
+#[test]
+fn test_base_combinators() {
+    assert_eq!(
+        parser().parse(&[Token::S]).into_result(),
+        Ok(AST::Comb(Combinator::S))
+    );
+    assert_eq!(
+        parser().parse(&[Token::K]).into_result(),
+        Ok(AST::Comb(Combinator::K))
+    );
+    assert_eq!(
+        parser().parse(&[Token::I]).into_result(),
+        Ok(AST::Comb(Combinator::I))
+    );
+}
+
+#[test]
+fn test_parenthised_combinator() {
+    assert_eq!(
+        parser()
+            .parse(&[Token::LParen, Token::S, Token::RParen])
+            .into_result(),
+        Ok(AST::Comb(Combinator::S))
+    );
+}
+
+#[test]
+fn test_left_associative() {
+    let parsed = parser()
+        .parse(&[Token::S, Token::K, Token::I])
+        .into_result()
+        .expect("expected OK");
+    let AST::App(left, right) = parsed else {
+        panic!("expected outer App");
+    };
+
+    let AST::App(left2, right2) = *left else {
+        panic!("expected inner App");
+    };
+
+    assert_eq!(*left2, AST::Comb(Combinator::S));
+    assert_eq!(*right2, AST::Comb(Combinator::K));
+    assert_eq!(*right, AST::Comb(Combinator::I));
+}
