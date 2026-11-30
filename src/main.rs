@@ -72,3 +72,38 @@ fn main() -> Result<(), Error> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_str(src: &str) -> AST {
+        let tokens = lex_tokens(src).expect("lex");
+        let eoi: SimpleSpan = (src.len()..src.len()).into();
+        parser()
+            .parse(tokens.as_slice().map(eoi, |(tok, span)| (tok, span)))
+            .into_result()
+            .expect("parse")
+    }
+
+    #[test]
+    fn display_round_trips_through_parser() {
+        for src in [
+            "S",
+            "SKI",
+            "S(KI)",
+            "S(K(SI))",
+            "SII(SII)",
+            "S(S(KS)K)(K(SKK))",
+            "K(S(I(K(S))))I",
+        ] {
+            let ast = parse_str(src);
+            let printed = ast.to_string();
+            assert_eq!(
+                parse_str(&printed),
+                ast,
+                "round trip failed for {src} -> {printed}"
+            );
+        }
+    }
+}

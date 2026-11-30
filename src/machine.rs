@@ -112,46 +112,51 @@ fn reduce_i(stack: &mut Stack) -> HaltState {
     }
 }
 
-#[test]
-fn test_s() {
-    let mut stack: Vec<AST> = vec![
-        AST::Comb(Combinator::I),
-        AST::Comb(Combinator::S),
-        AST::Comb(Combinator::K),
-    ];
-    reduce_s(&mut stack);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    assert_eq!(stack.pop(), Some(AST::Comb(Combinator::K)));
+    #[test]
+    fn test_s() {
+        let mut stack: Vec<AST> = vec![
+            AST::Comb(Combinator::I),
+            AST::Comb(Combinator::S),
+            AST::Comb(Combinator::K),
+        ];
+        reduce_s(&mut stack);
 
-    assert_eq!(stack.pop(), Some(AST::Comb(Combinator::I)));
+        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::K)));
 
-    let app: AST = stack.pop().expect("Expected app");
-    match app {
-        AST::App(left, right) => {
-            assert_eq!(*left, AST::Comb(Combinator::S));
-            assert_eq!(*right, AST::Comb(Combinator::I));
+        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::I)));
+
+        let app: AST = stack.pop().expect("Expected app");
+        match app {
+            AST::App(left, right) => {
+                assert_eq!(*left, AST::Comb(Combinator::S));
+                assert_eq!(*right, AST::Comb(Combinator::I));
+            }
+            _ => panic!("Expected app"),
         }
-        _ => panic!("Expected app"),
+        assert_eq!(stack.pop(), None);
     }
-    assert_eq!(stack.pop(), None);
-}
 
-#[test]
-fn test_k() {
-    let mut stack: Vec<AST> = vec![AST::Comb(Combinator::K), AST::Comb(Combinator::I)];
-    reduce_k(&mut stack);
+    #[test]
+    fn test_k() {
+        let mut stack: Vec<AST> = vec![AST::Comb(Combinator::K), AST::Comb(Combinator::I)];
+        reduce_k(&mut stack);
 
-    assert_eq!(stack.pop(), Some(AST::Comb(Combinator::I)));
+        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::I)));
 
-    assert_eq!(stack.pop(), None);
-}
+        assert_eq!(stack.pop(), None);
+    }
 
-#[test]
-fn test_i() {
-    let mut stack: Vec<AST> = vec![AST::Comb(Combinator::K)];
-    reduce_i(&mut stack);
+    #[test]
+    fn test_i() {
+        let mut stack: Vec<AST> = vec![AST::Comb(Combinator::K)];
+        reduce_i(&mut stack);
 
-    assert_eq!(stack.pop(), Some(AST::Comb(Combinator::K)));
+        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::K)));
 
-    assert_eq!(stack.pop(), None);
+        assert_eq!(stack.pop(), None);
+    }
 }

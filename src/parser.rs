@@ -30,47 +30,52 @@ where
     })
 }
 
-#[test]
-fn test_base_combinators() {
-    assert_eq!(
-        parser().parse(&[Token::S]).into_result(),
-        Ok(AST::Comb(Combinator::S))
-    );
-    assert_eq!(
-        parser().parse(&[Token::K]).into_result(),
-        Ok(AST::Comb(Combinator::K))
-    );
-    assert_eq!(
-        parser().parse(&[Token::I]).into_result(),
-        Ok(AST::Comb(Combinator::I))
-    );
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[test]
-fn test_parenthised_combinator() {
-    assert_eq!(
-        parser()
-            .parse(&[Token::LParen, Token::S, Token::RParen])
-            .into_result(),
-        Ok(AST::Comb(Combinator::S))
-    );
-}
+    #[test]
+    fn test_base_combinators() {
+        assert_eq!(
+            parser().parse(&[Token::S]).into_result(),
+            Ok(AST::Comb(Combinator::S))
+        );
+        assert_eq!(
+            parser().parse(&[Token::K]).into_result(),
+            Ok(AST::Comb(Combinator::K))
+        );
+        assert_eq!(
+            parser().parse(&[Token::I]).into_result(),
+            Ok(AST::Comb(Combinator::I))
+        );
+    }
 
-#[test]
-fn test_left_associative() {
-    let parsed = parser()
-        .parse(&[Token::S, Token::K, Token::I])
-        .into_result()
-        .expect("expected OK");
-    let AST::App(left, right) = parsed else {
-        panic!("expected outer App");
-    };
+    #[test]
+    fn test_parenthised_combinator() {
+        assert_eq!(
+            parser()
+                .parse(&[Token::LParen, Token::S, Token::RParen])
+                .into_result(),
+            Ok(AST::Comb(Combinator::S))
+        );
+    }
 
-    let AST::App(left2, right2) = *left else {
-        panic!("expected inner App");
-    };
+    #[test]
+    fn test_left_associative() {
+        let parsed = parser()
+            .parse(&[Token::S, Token::K, Token::I])
+            .into_result()
+            .expect("expected OK");
+        let AST::App(left, right) = parsed else {
+            panic!("expected outer App");
+        };
 
-    assert_eq!(*left2, AST::Comb(Combinator::S));
-    assert_eq!(*right2, AST::Comb(Combinator::K));
-    assert_eq!(*right, AST::Comb(Combinator::I));
+        let AST::App(left2, right2) = *left else {
+            panic!("expected inner App");
+        };
+
+        assert_eq!(*left2, AST::Comb(Combinator::S));
+        assert_eq!(*right2, AST::Comb(Combinator::K));
+        assert_eq!(*right, AST::Comb(Combinator::I));
+    }
 }

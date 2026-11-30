@@ -27,11 +27,44 @@ impl fmt::Display for Combinator {
 impl fmt::Display for AST {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            AST::App(l1, r1) => match r1.as_ref() {
-                AST::App(l2, r2) => write!(f, "{}({}{})", l1, l2, r2),
-                comb @ AST::Comb(_) => write!(f, "{}{}", l1, comb),
+            AST::App(l, r) => match r.as_ref() {
+                AST::App(_, _) => write!(f, "{}({})", l, r),
+                AST::Comb(_) => write!(f, "{}{}", l, r),
             },
             AST::Comb(comb) => write!(f, "{}", comb),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(l: AST, r: AST) -> AST {
+        AST::App(Box::new(l), Box::new(r))
+    }
+    const S: AST = AST::Comb(Combinator::S);
+    const K: AST = AST::Comb(Combinator::K);
+    const I: AST = AST::Comb(Combinator::I);
+
+    #[test]
+    fn display_left_spine_has_no_parens() {
+        assert_eq!(app(app(S, K), I).to_string(), "SKI");
+    }
+
+    #[test]
+    fn display_right_app_is_parenthesised() {
+        assert_eq!(app(S, app(K, I)).to_string(), "S(KI)");
+    }
+
+    #[test]
+    fn display_nested_right_apps() {
+        // Regression: used to print "S(KSI)".
+        assert_eq!(app(S, app(K, app(S, I))).to_string(), "S(K(SI))");
+    }
+
+    #[test]
+    fn display_right_app_with_left_spine() {
+        assert_eq!(app(S, app(app(K, I), S)).to_string(), "S(KIS)");
     }
 }
