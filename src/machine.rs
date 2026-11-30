@@ -1,114 +1,100 @@
 use std::fmt;
 
-use crate::ast::*;
+use crate::ast::{Ast, Combinator};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Machine {
+    head: Combinator,
+    args: Vec<Ast>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HaltState {
-    NotHalted,
+pub enum Step {
+    Reduced(Combinator),
     Halted,
 }
 
-/// Invariant: Top of a (non-empty) stack must always be a bare Combinator
-type Stack = Vec<AST>;
+impl Machine {
+    pub fn new(ast: Ast) -> Self {
+        let mut machine = Self {
+            head: Combinator::I,
+            args: Vec::new(),
+        };
+        machine.unwind(ast);
+        machine
+    }
 
-#[derive(Clone)]
-pub struct MachineState {
-    stack: Stack,
-    halted: HaltState,
+    fn args(&self) -> impl ExactSizeIterator<Item = &Ast> + DoubleEndedIterator {
+        self.args.iter().rev()
+    }
+
+    pub fn step(&mut self) -> Step {
+        let head = self.head;
+        match head {
+            Combinator::I => {
+                let Some([x]) = self.pop_args() else {
+                    return Step::Halted;
+                };
+                self.unwind(x);
+            }
+            Combinator::K => {
+                let Some([x, _y]) = self.pop_args() else {
+                    return Step::Halted;
+                };
+                self.unwind(x);
+            }
+            Combinator::S => {
+                let Some([x, y, z]) = self.pop_args() else {
+                    return Step::Halted;
+                };
+                self.args.push(Ast::App(Box::new(y), Box::new(z.clone())));
+                self.args.push(z);
+                self.unwind(x);
+            }
+        }
+        Step::Reduced(head)
+    }
+
+    pub fn to_ast(&self) -> Ast {
+        self.args().fold(Ast::Comb(self.head), |f, x| {
+            Ast::App(Box::new(f), Box::new(x.clone()))
+        })
+    }
+
+    fn pop_args<const N: usize>(&mut self) -> Option<[Ast; N]> {
+        (self.args.len() >= N)
+            .then(|| std::array::from_fn(|_| self.args.pop().expect("length checked")))
+    }
+
+    fn unwind(&mut self, mut ast: Ast) {
+        self.head = loop {
+            match ast {
+                Ast::App(f, x) => {
+                    self.args.push(*x);
+                    ast = *f;
+                }
+                Ast::Comb(c) => break c,
+            }
+        };
+    }
 }
 
-impl MachineState {
-    pub fn from_ast(ast: AST) -> Self {
-        Self {
-            stack: ast_to_stack(ast),
-            halted: HaltState::NotHalted,
-        }
-    }
-
-    /// Panics if a non-empty Stack does not have a bare combinator as the top.
-    pub fn step(&mut self) {
-        match self.stack.pop() {
-            Some(AST::Comb(Combinator::S)) => self.halted = reduce_s(&mut self.stack),
-            Some(AST::Comb(Combinator::K)) => self.halted = reduce_k(&mut self.stack),
-            Some(AST::Comb(Combinator::I)) => self.halted = reduce_i(&mut self.stack),
-            Some(AST::App(_, _)) => panic!("Head of stack was not a bare Combinator"),
-            None => self.halted = HaltState::Halted,
-        }
-    }
-
-    pub fn is_halted(&self) -> bool {
-        match self.halted {
-            HaltState::Halted => true,
-            HaltState::NotHalted => false,
-        }
+impl From<Ast> for Machine {
+    fn from(ast: Ast) -> Self {
+        Self::new(ast)
     }
 }
 
-impl fmt::Display for MachineState {
+impl fmt::Display for Machine {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", stack_to_ast(self.stack.clone()).unwrap())
-    }
-}
-
-fn ast_to_stack(mut ast: AST) -> Stack {
-    let mut stack: Vec<AST> = Vec::new();
-
-    while let AST::App(left, right) = ast {
-        stack.push(*right);
-        ast = *left;
-    }
-    stack.push(ast); // Ensures the top of the stack is a bare Combinator
-
-    return stack;
-}
-
-fn stack_to_ast(mut stack: Stack) -> Option<AST> {
-    if stack.is_empty() {
-        return None;
-    }
-    let mut ast: AST = stack.pop().unwrap();
-    for node in stack.iter().rev() {
-        ast = AST::App(Box::new(ast), Box::new(node.clone()))
-    }
-
-    return Some(ast);
-}
-
-fn reduce_s(stack: &mut Stack) -> HaltState {
-    if stack.len() >= 3 {
-        let x: AST = stack.pop().unwrap();
-        let y: AST = stack.pop().unwrap();
-        let z: AST = stack.pop().unwrap();
-        stack.push(AST::App(Box::new(y), Box::new(z.clone())));
-        stack.push(z);
-        stack.extend(ast_to_stack(x)); // Ensures the top of the stack is a bare combinator
-        return HaltState::NotHalted;
-    } else {
-        stack.push(AST::Comb(Combinator::S));
-        return HaltState::Halted;
-    }
-}
-
-fn reduce_k(stack: &mut Stack) -> HaltState {
-    if stack.len() >= 2 {
-        let x: AST = stack.pop().unwrap();
-        let _y: AST = stack.pop().unwrap();
-        stack.extend(ast_to_stack(x)); // Ensures the top of the stack is a bare Combinator
-        return HaltState::NotHalted;
-    } else {
-        stack.push(AST::Comb(Combinator::K));
-        return HaltState::Halted;
-    }
-}
-
-fn reduce_i(stack: &mut Stack) -> HaltState {
-    if stack.len() >= 1 {
-        let top = stack.pop().unwrap();
-        stack.extend(ast_to_stack(top)); // Ensures the top of the stack is a bare Combinator
-        return HaltState::NotHalted;
-    } else {
-        stack.push(AST::Comb(Combinator::I));
-        return HaltState::Halted;
+        write!(f, "{}", self.head)?;
+        for arg in self.args() {
+            match arg {
+                Ast::App(_, _) => write!(f, "({arg})")?,
+                Ast::Comb(_) => write!(f, "{arg}")?,
+            }
+        }
+        Ok(())
     }
 }
 
@@ -116,47 +102,73 @@ fn reduce_i(stack: &mut Stack) -> HaltState {
 mod tests {
     use super::*;
 
+    fn machine(src: &str) -> Machine {
+        Machine::new(crate::parse(src).expect("parse"))
+    }
+
+    fn step_once(src: &str) -> (Step, String) {
+        let mut m = machine(src);
+        let step = m.step();
+        (step, m.to_string())
+    }
+
     #[test]
-    fn test_s() {
-        let mut stack: Vec<AST> = vec![
-            AST::Comb(Combinator::I),
-            AST::Comb(Combinator::S),
-            AST::Comb(Combinator::K),
-        ];
-        reduce_s(&mut stack);
+    fn reduces_i() {
+        assert_eq!(
+            step_once("I(KS)S"),
+            (Step::Reduced(Combinator::I), "KSS".into())
+        );
+    }
 
-        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::K)));
+    #[test]
+    fn reduces_k() {
+        assert_eq!(
+            step_once("K(SI)SK"),
+            (Step::Reduced(Combinator::K), "SIK".into())
+        );
+    }
 
-        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::I)));
+    #[test]
+    fn reduces_s() {
+        assert_eq!(
+            step_once("SKSI"),
+            (Step::Reduced(Combinator::S), "KI(SI)".into())
+        );
+    }
 
-        let app: AST = stack.pop().expect("Expected app");
-        match app {
-            AST::App(left, right) => {
-                assert_eq!(*left, AST::Comb(Combinator::S));
-                assert_eq!(*right, AST::Comb(Combinator::I));
-            }
-            _ => panic!("Expected app"),
+    #[test]
+    fn halts_on_partial_application() {
+        for src in ["I", "K", "KS", "S", "SK", "SKI"] {
+            let mut m = machine(src);
+            assert_eq!(m.step(), Step::Halted, "{src} should be halted");
+            assert_eq!(m.to_string(), src, "halted step must not change {src}");
         }
-        assert_eq!(stack.pop(), None);
     }
 
     #[test]
-    fn test_k() {
-        let mut stack: Vec<AST> = vec![AST::Comb(Combinator::K), AST::Comb(Combinator::I)];
-        reduce_k(&mut stack);
-
-        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::I)));
-
-        assert_eq!(stack.pop(), None);
+    fn halts_in_weak_head_normal_form() {
+        let mut m = machine("K(II)");
+        assert_eq!(m.step(), Step::Halted);
+        assert_eq!(m.to_string(), "K(II)");
     }
 
     #[test]
-    fn test_i() {
-        let mut stack: Vec<AST> = vec![AST::Comb(Combinator::K)];
-        reduce_i(&mut stack);
+    fn display_and_to_ast_agree_with_source() {
+        for src in ["S", "SKI", "S(KI)(SI)K", "S(K(SI))", "SII(SII)"] {
+            let m = machine(src);
+            assert_eq!(m.to_string(), src);
+            assert_eq!(m.to_ast(), crate::parse(src).unwrap());
+        }
+    }
 
-        assert_eq!(stack.pop(), Some(AST::Comb(Combinator::K)));
-
-        assert_eq!(stack.pop(), None);
+    #[test]
+    fn skk_behaves_as_identity() {
+        let mut m = machine("SKKS");
+        let mut fired = Vec::new();
+        while let Step::Reduced(c) = m.step() {
+            fired.push(c);
+        }
+        assert_eq!(fired, [Combinator::S, Combinator::K]);
+        assert_eq!(m.to_string(), "S");
     }
 }

@@ -5,7 +5,7 @@ use std::io;
 use std::num::ParseIntError;
 use std::process::ExitCode;
 
-use ski_interpreter::machine::MachineState;
+use ski_interpreter::{Machine, Step};
 
 #[derive(Debug)]
 enum CliError {
@@ -58,16 +58,14 @@ fn run() -> Result<(), CliError> {
 
     let contents = fs::read_to_string(file)?;
     let ast = ski_interpreter::parse(&contents)?;
-    let mut machine = MachineState::from_ast(ast);
+    let mut machine = Machine::new(ast);
 
-    for step in 0..=steps {
-        println!("step {}: {}", step, machine);
-        if step < steps {
-            machine.step();
-            if machine.is_halted() {
-                break;
-            }
+    println!("step 0: {machine}");
+    for step in 1..=steps {
+        if machine.step() == Step::Halted {
+            break;
         }
+        println!("step {step}: {machine}");
     }
 
     Ok(())

@@ -1,7 +1,7 @@
 //! An SKI combinator calculus interpreter.
 //!
 //! Parse source text with [`parse`], then reduce it step by step with
-//! [`machine::MachineState`].
+//! [`Machine`].
 
 pub mod ast;
 pub mod error;
@@ -13,12 +13,13 @@ mod parser;
 use chumsky::prelude::*;
 use logos::Logos;
 
-use crate::ast::AST;
+use crate::ast::Ast;
 pub use crate::error::{Error, ParseError};
 use crate::lexer::Token;
+pub use crate::machine::{Machine, Step};
 
-/// Lex and parse SKI source text into an [`AST`].
-pub fn parse(src: &str) -> Result<AST, Error> {
+/// Lex and parse SKI source text into an [`Ast`].
+pub fn parse(src: &str) -> Result<Ast, Error> {
     let tokens = lex(src)?;
     let eoi: SimpleSpan = (src.len()..src.len()).into();
     let input = tokens.as_slice().map(eoi, |(tok, span)| (tok, span));

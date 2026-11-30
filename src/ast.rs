@@ -1,12 +1,12 @@
 use std::fmt;
 
-#[derive(Debug, PartialEq, Clone)]
-pub enum AST {
-    App(Box<AST>, Box<AST>),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ast {
+    App(Box<Ast>, Box<Ast>),
     Comb(Combinator),
 }
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Combinator {
     S,
     K,
@@ -24,14 +24,14 @@ impl fmt::Display for Combinator {
     }
 }
 
-impl fmt::Display for AST {
+impl fmt::Display for Ast {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            AST::App(l, r) => match r.as_ref() {
-                AST::App(_, _) => write!(f, "{}({})", l, r),
-                AST::Comb(_) => write!(f, "{}{}", l, r),
+            Ast::App(l, r) => match r.as_ref() {
+                Ast::App(_, _) => write!(f, "{}({})", l, r),
+                Ast::Comb(_) => write!(f, "{}{}", l, r),
             },
-            AST::Comb(comb) => write!(f, "{}", comb),
+            Ast::Comb(comb) => write!(f, "{}", comb),
         }
     }
 }
@@ -40,12 +40,12 @@ impl fmt::Display for AST {
 mod tests {
     use super::*;
 
-    fn app(l: AST, r: AST) -> AST {
-        AST::App(Box::new(l), Box::new(r))
+    fn app(l: Ast, r: Ast) -> Ast {
+        Ast::App(Box::new(l), Box::new(r))
     }
-    const S: AST = AST::Comb(Combinator::S);
-    const K: AST = AST::Comb(Combinator::K);
-    const I: AST = AST::Comb(Combinator::I);
+    const S: Ast = Ast::Comb(Combinator::S);
+    const K: Ast = Ast::Comb(Combinator::K);
+    const I: Ast = Ast::Comb(Combinator::I);
 
     #[test]
     fn display_left_spine_has_no_parens() {
