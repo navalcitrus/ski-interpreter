@@ -1,11 +1,12 @@
 use std::fmt;
+use std::rc::Rc;
 
-use crate::ast::{Ast, Combinator};
+use crate::ast::{Arg, Ast, Combinator};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Machine {
     head: Combinator,
-    args: Vec<Ast>,
+    stack: Vec<Rc<Ast>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,66 +17,61 @@ pub enum Step {
 
 impl Machine {
     pub fn new(ast: Ast) -> Self {
-        let mut machine = Self {
-            head: Combinator::I,
-            args: Vec::new(),
-        };
-        machine.unwind(ast);
-        machine
-    }
-
-    fn args(&self) -> impl ExactSizeIterator<Item = &Ast> + DoubleEndedIterator {
-        self.args.iter().rev()
+        let mut stack = Vec::new();
+        let head = unwind(&mut stack, Rc::new(ast));
+        Self { head, stack }
     }
 
     pub fn step(&mut self) -> Step {
-        let head = self.head;
-        match head {
+        let fired = self.head;
+        let next = match fired {
             Combinator::I => {
                 let Some([x]) = self.pop_args() else {
                     return Step::Halted;
                 };
-                self.unwind(x);
+                x
             }
             Combinator::K => {
                 let Some([x, _y]) = self.pop_args() else {
                     return Step::Halted;
                 };
-                self.unwind(x);
+                x
             }
             Combinator::S => {
                 let Some([x, y, z]) = self.pop_args() else {
                     return Step::Halted;
                 };
-                self.args.push(Ast::App(Box::new(y), Box::new(z.clone())));
-                self.args.push(z);
-                self.unwind(x);
+                self.stack.push(Rc::new(Ast::App(y, Rc::clone(&z))));
+                self.stack.push(z);
+                x
             }
-        }
-        Step::Reduced(head)
+        };
+        self.head = unwind(&mut self.stack, next);
+        Step::Reduced(fired)
     }
 
     pub fn to_ast(&self) -> Ast {
-        self.args().fold(Ast::Comb(self.head), |f, x| {
-            Ast::App(Box::new(f), Box::new(x.clone()))
+        self.stack.iter().rev().fold(Ast::Comb(self.head), |g, x| {
+            Ast::App(Rc::new(g), Rc::clone(x))
         })
     }
 
-    fn pop_args<const N: usize>(&mut self) -> Option<[Ast; N]> {
-        (self.args.len() >= N)
-            .then(|| std::array::from_fn(|_| self.args.pop().expect("length checked")))
+    /// Pops the first `N` arguments, or none if fewer than `N` are present.
+    fn pop_args<const N: usize>(&mut self) -> Option<[Rc<Ast>; N]> {
+        (self.stack.len() >= N)
+            .then(|| std::array::from_fn(|_| self.stack.pop().expect("length checked")))
     }
+}
 
-    fn unwind(&mut self, mut ast: Ast) {
-        self.head = loop {
-            match ast {
-                Ast::App(f, x) => {
-                    self.args.push(*x);
-                    ast = *f;
-                }
-                Ast::Comb(c) => break c,
+fn unwind(stack: &mut Vec<Rc<Ast>>, mut term: Rc<Ast>) -> Combinator {
+    loop {
+        match Rc::unwrap_or_clone(term) {
+            Ast::App(g, x) => {
+                stack.push(x);
+                term = g;
             }
-        };
+            Ast::Comb(c) => break c,
+        }
     }
 }
 
@@ -88,11 +84,8 @@ impl From<Ast> for Machine {
 impl fmt::Display for Machine {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}", self.head)?;
-        for arg in self.args() {
-            match arg {
-                Ast::App(_, _) => write!(f, "({arg})")?,
-                Ast::Comb(_) => write!(f, "{arg}")?,
-            }
+        for arg in self.stack.iter().rev() {
+            write!(f, "{}", Arg(arg))?;
         }
         Ok(())
     }
@@ -170,5 +163,24 @@ mod tests {
         }
         assert_eq!(fired, [Combinator::S, Combinator::K]);
         assert_eq!(m.to_string(), "S");
+    }
+
+    #[test]
+    fn s_shares_its_third_argument() {
+        let mut m = machine("SKS(KI)");
+        assert_eq!(m.step(), Step::Reduced(Combinator::S));
+        let Ast::App(_, z_in_app) = m.stack[0].as_ref() else {
+            panic!("expected y z application");
+        };
+        assert!(Rc::ptr_eq(z_in_app, &m.stack[1]));
+    }
+
+    #[test]
+    fn long_program_runs_without_deep_recursion() {
+        let src = "K".repeat(100000);
+        let mut m = machine(&src);
+        assert!(m.to_string() == src);
+        assert_eq!(m.step(), Step::Reduced(Combinator::K));
+        assert!(m.to_string() == "K".repeat(99998));
     }
 }

@@ -1,8 +1,9 @@
 use std::fmt;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ast {
-    App(Box<Ast>, Box<Ast>),
+    App(Rc<Ast>, Rc<Ast>),
     Comb(Combinator),
 }
 
@@ -27,11 +28,19 @@ impl fmt::Display for Combinator {
 impl fmt::Display for Ast {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Ast::App(l, r) => match r.as_ref() {
-                Ast::App(_, _) => write!(f, "{}({})", l, r),
-                Ast::Comb(_) => write!(f, "{}{}", l, r),
-            },
-            Ast::Comb(comb) => write!(f, "{}", comb),
+            Ast::App(g, x) => write!(f, "{g}{}", Arg(x)),
+            Ast::Comb(c) => write!(f, "{c}"),
+        }
+    }
+}
+
+pub(crate) struct Arg<'a>(pub(crate) &'a Ast);
+
+impl fmt::Display for Arg<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.0 {
+            Ast::App(_, _) => write!(f, "({})", self.0),
+            Ast::Comb(c) => write!(f, "{c}"),
         }
     }
 }
@@ -41,7 +50,7 @@ mod tests {
     use super::*;
 
     fn app(l: Ast, r: Ast) -> Ast {
-        Ast::App(Box::new(l), Box::new(r))
+        Ast::App(Rc::new(l), Rc::new(r))
     }
     const S: Ast = Ast::Comb(Combinator::S);
     const K: Ast = Ast::Comb(Combinator::K);
